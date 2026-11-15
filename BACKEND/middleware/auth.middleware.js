@@ -3,9 +3,13 @@ const ApiError = require("../utils/ApiError");
 const asyncHandler = require("../utils/asyncHandler");
 const { findActiveEmployee, toSafeUser, NO_ACCESS } = require("../services/auth.service");
 const access = require("../services/access.service");
+const sso = require("../utils/sso");
 
 // Every request: a valid SIMS token, an employee still active on PC-2, and a place on
 // at least one IPMCS team — all read live, so removals take effect immediately.
+// The token must also belong to the person of the shared eil_sso cookie — the only proof of
+// who is signed in: signing out anywhere (gateway or any module), the cookie expiring, or
+// another person signing in on this browser ends this SIMS session at once.
 const requireAuth = asyncHandler(async (req, res, next) => {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
@@ -19,6 +23,11 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     payload = jwt.verify(token, process.env.JWT_SECRET);
   } catch (error) {
     throw new ApiError(401, "Invalid or expired token");
+  }
+
+  const signedIn = sso.currentUserId(req);
+  if (!signedIn || signedIn.toUpperCase() !== String(payload.sub).toUpperCase()) {
+    throw new ApiError(401, "You were signed out, or another person signed in on this browser — sign in again");
   }
 
   const employee = await findActiveEmployee(payload.sub);

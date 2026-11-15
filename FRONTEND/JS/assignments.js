@@ -8,14 +8,9 @@ function fetchMyAssignments() {
     pidAssignmentsPromise = token
       ? fetch("/api/lookups/my-assignments", { headers: { Authorization: `Bearer ${token}` } })
           .then((res) => {
-            // A stale/expired token fails silently otherwise — the Job/Unit dropdowns just look
-            // empty with no indication why. Force a fresh login instead of leaving that mystery.
-            if (res.status === 401) {
-              if (typeof simsClearAuth === "function") simsClearAuth();
-              alert("Your session has expired. Please log in again.");
-              window.location.href = "INDEX.HTML";
-              return { success: false, data: [] };
-            }
+            // Signed out / another person / expired: JS/session.js already sends the page to
+            // the sign-in page (it watches every API 401)
+            if (res.status === 401) return { success: false, data: [] };
             return res.json();
           })
           .then((payload) => (payload && payload.success ? payload.data : []))

@@ -9,16 +9,31 @@ passwordToggle.addEventListener("click", () => {
   passwordToggle.setAttribute("aria-label", nowShowing ? "Hide password" : "Show password");
 });
 
-// Already signed in to ePULSE / MRCS / SSMS / IPMCS on this server (shared eil_sso cookie)?
+// ?next=/PID-HIGHLIGHTING.HTML (set by JS/session.js when a page sent you here) — SIMS pages only
+function nextPage() {
+  const n = new URLSearchParams(location.search).get("next") || "";
+  if (!n.startsWith("/") || n.startsWith("//") || n.includes("\\")) return "";
+  if (/^\/(index\.html)?(\?|$)/i.test(n)) return "";
+  return n;
+}
+
+function openSims(data) {
+  simsSetAuth(data.token, data.user);
+  window.location.replace(nextPage() || "JOB-FORM.HTML");
+}
+
+// Already signed in to the gateway or any module on this server (shared eil_sso cookie)?
 // Then open SIMS straight away; otherwise the form below is used.
 (async function trySingleSignOn() {
   try {
     const response = await fetch("/api/auth/sso", { method: "POST", credentials: "same-origin" });
     const payload = await response.json().catch(() => null);
     if (response.ok && payload && payload.success) {
-      simsSetAuth(payload.data.token, payload.data.user);
-      window.location.href = "JOB-FORM.HTML";
-    } else if (response.status === 403 && payload && payload.message) {
+      openSims(payload.data);
+      return;
+    }
+    simsClearAuth();   // nobody signed in: a session left in this browser must not be used
+    if (response.status === 403 && payload && payload.message) {
       const errorMessage = document.getElementById("error-message");
       errorMessage.textContent = payload.message;
       errorMessage.hidden = false;
@@ -27,6 +42,25 @@ passwordToggle.addEventListener("click", () => {
     /* not signed in elsewhere — use the form */
   }
 })();
+
+// The 409 message with a "Sign out …" button (signs that person out of every module)
+function showSignedInAs(text, who) {
+  const errorMessage = document.getElementById("error-message");
+  errorMessage.textContent = text || "";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "login-button";
+  btn.style.marginTop = "10px";
+  btn.textContent = "Sign out " + (who || "");
+  btn.addEventListener("click", async () => {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    simsClearAuth();
+    errorMessage.textContent = "Signed out. Now sign in with your own Employee ID.";
+  });
+  errorMessage.appendChild(document.createElement("br"));
+  errorMessage.appendChild(btn);
+  errorMessage.hidden = false;
+}
 
 document.getElementById("login-form").addEventListener("submit", async function (event) {
   event.preventDefault();
@@ -54,12 +88,16 @@ document.getElementById("login-form").addEventListener("submit", async function 
     });
     const payload = await response.json().catch(() => null);
 
+    // Another person is signed in on this browser: never replaced silently — they sign out first
+    if (response.status === 409 && payload) {
+      showSignedInAs(payload.message, payload.signedInAs);
+      return;
+    }
     if (!response.ok || !payload || !payload.success) {
       throw new Error((payload && payload.message) || "Invalid username or password.");
     }
 
-    simsSetAuth(payload.data.token, payload.data.user);
-    window.location.href = "JOB-FORM.HTML";
+    openSims(payload.data);
   } catch (error) {
     errorMessage.textContent =
       error.message === "Failed to fetch"
