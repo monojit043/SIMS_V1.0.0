@@ -9,6 +9,7 @@ const { connectDB } = require("./config/db");
 const { connectExternalDbs } = require("./config/externalDb");
 const apiRoutes = require("./routes");
 const { notFound, errorHandler } = require("./middleware/error.middleware");
+const { requireSignedIn } = require("./middleware/auth.middleware");
 
 const app = express();
 
@@ -29,8 +30,9 @@ if (process.env.NODE_ENV !== "test") {
   app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 }
 
-// Serve uploaded report/P&ID files directly (e.g. for previewing images in the frontend).
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+// Uploaded report / licensor / P&ID files — only for people signed in with SIMS access
+// (shared sign-in cookie; see requireSignedIn).
+app.use("/uploads", requireSignedIn, express.static(path.join(__dirname, "uploads")));
 
 app.use("/api", apiRoutes);
 

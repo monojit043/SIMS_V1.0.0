@@ -40,6 +40,19 @@ const requireAuth = asyncHandler(async (req, res, next) => {
   next();
 });
 
+// Uploaded files (/uploads: P&ID copies, ST6 reports, licensor documents) are opened by plain
+// links and file fetches, which carry no SIMS token — so the shared sign-in cookie decides:
+// signed in, still active on PC-2 and on at least one IPMCS team. Never cached by the browser.
+const requireSignedIn = asyncHandler(async (req, res, next) => {
+  const id = sso.currentUserId(req);
+  const employee = id ? await findActiveEmployee(id) : null;
+  if (!employee) throw new ApiError(401, "Sign in to SIMS to open this file");
+  const units = await access.getAccess(employee.id);
+  if (!units.length) throw new ApiError(403, NO_ACCESS);
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
+
 // The job + unit a request works on must be one of the user's IPMCS teams
 function assertUnit(user, jobNo, unitNo) {
   if (!access.canOpen(user.access, jobNo, unitNo)) {
@@ -47,4 +60,4 @@ function assertUnit(user, jobNo, unitNo) {
   }
 }
 
-module.exports = { requireAuth, assertUnit };
+module.exports = { requireAuth, requireSignedIn, assertUnit };
